@@ -1274,6 +1274,29 @@ def screen_busy(ref):
 _SCREEN_BUSY = {}
 
 
+# 질문 화면 안내 줄의 첫머리. 2.1.339(12-08)부터 질문 UI 가 새 렌더러로 바뀌어 안내 줄이
+#   «↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel»(다중 선택은 «Space to toggle», 기타 입력 중엔
+#   «Enter to submit/confirm»)로 **↑/↓ 부터** 시작한다. 예전엔 «Enter to select · …»였다. 둘 다 받는다.
+_Q_FOOTER = ("↑/↓", "Enter to select")
+
+
+def footer_kind(tail, j):
+    """tail[j] 가 질문·권한 안내 줄이면 "question"·"permission", 아니면 None. tail 은 strip 된 줄 목록.
+
+    권한 안내 줄도 2.1.339 에서 «Esc to cancel · Tab to amend» → «Tab to amend · ctrl+x r … · Esc to cancel» 로 바뀌었다.
+    """
+    ln = tail[j]
+    prev = tail[j - 1] if j > 0 else ""
+    if ln.startswith(_Q_FOOTER) or ln.startswith("Review your answers") or "Submit answers" in ln:
+        return "question"
+    if ln.startswith("Esc to cancel"):
+        # 좁은 창에선 질문 안내 줄이 접혀 마지막 줄이 «Esc to cancel»로 시작한다(10-24: 질문이 «권한 대기»로 보였다)
+        return "question" if prev.startswith(_Q_FOOTER) else "permission"
+    if ln.startswith("Tab to amend") or ln.startswith("Do you want to proceed?"):
+        return "permission"
+    return None
+
+
 def screen_prompt_kind(ref):
     """화면에 지금 떠 있는 «사람을 기다리는 프롬프트» — "question" · "permission" · None(없음) · "unread"(못 읽음).
 
@@ -1302,16 +1325,8 @@ def screen_prompt_kind(ref):
         _SCREEN_BUSY[ref] = bool(_SPIN_LINE.search("\n".join(lines[-25:])))
         kind = None
         for j in range(len(tail) - 1, -1, -1):
-            ln = tail[j]
-            if ln.startswith("Enter to select") or ln.startswith("Review your answers") or "Submit answers" in ln:
-                kind = "question"
-                break
-            # 좁은 창에선 질문 안내 줄이 접혀 마지막 줄이 «Esc to cancel»로 시작한다(10-24: 질문이 «권한 대기»로 보였다)
-            if ln.startswith("Esc to cancel") and j > 0 and tail[j - 1].startswith("Enter to select"):
-                kind = "question"
-                break
-            if ln.startswith("Esc to cancel") or ln.startswith("Do you want to proceed?"):
-                kind = "permission"
+            kind = footer_kind(tail, j)
+            if kind:
                 break
         # 안내 줄 **아래에** 이 세션의 작업 중 표시가 있으면 질문·권한 화면이 아니다 — 진짜 프롬프트가 떠 있으면 Claude 는
         # 멈춰 있어 그 아래 스피너가 나올 수 없다. 실행 중 명령의 출력이 덜 들여 써져 보이는 순간의 오판을 막는다(11-14).
